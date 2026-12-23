@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Vault Club</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=Manrope:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#1b1030;--card:#2a1a48;--gold:#ffc857;--pink:#ff5d8f;--mint:#5ee6c5;--text:#f6efff;--mute:#a996c9}
+*{box-sizing:border-box;margin:0}
+body{background:radial-gradient(circle at 50% -10%,#4b2a7a,var(--bg) 55%) fixed;color:var(--text);font:500 15px Manrope,sans-serif;padding:16px 16px 96px}
+h1,h2,h3{font-family:Unbounded,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+h1{font-size:18px}h2{font-size:16px;margin:8px 0 12px}h3{font-size:14px}
+.coins{color:var(--gold);font:800 18px Unbounded,sans-serif}
+.card{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px}
+.case{display:flex;justify-content:space-between;align-items:center;border:2px solid #d98b55}
+.case.gold{border-color:var(--gold);box-shadow:0 0 30px #ffc85744}
+.ticket{border-left:6px dashed var(--pink)}
+p{color:var(--mute);margin:6px 0}
+button{font:700 14px Manrope,sans-serif;border:0;border-radius:12px;padding:11px 16px;background:var(--gold);color:#2a1500}
+button.alt{background:#44306b;color:var(--text)}button:disabled{opacity:.45}
+input{width:100%;margin:5px 0;padding:12px;border-radius:12px;border:1px solid #55408a;background:#1f1238;color:var(--text);font:inherit}
+.reel{position:relative;overflow:hidden;border-radius:16px;background:#140a26;margin-bottom:14px}
+.reel:after{content:"";position:absolute;left:50%;top:0;bottom:0;width:3px;background:var(--mint)}
+.strip{display:flex;transition:transform 4s cubic-bezier(.1,.8,.1,1)}
+.strip div{flex:0 0 100px;text-align:center;padding:22px 4px;font-weight:700}
+nav{position:fixed;left:12px;right:12px;bottom:12px;display:flex;gap:4px;background:#120924ee;border-radius:18px;padding:6px}
+nav button{flex:1;background:none;color:var(--mute);padding:10px 2px;font-size:12px}
+nav button.on{background:var(--card);color:var(--gold)}
+</style>
+</head>
+<body>
+<header><h1 id="hi">Vault Club</h1><span class="coins" id="coins"></span></header>
+<main id="main"></main>
+<nav id="nav"></nav>
+<script>
+const tg = window.Telegram.WebApp; tg.ready(); tg.expand();
+let S;
+try { S = JSON.parse(decodeURIComponent(location.hash.slice(1).split('&tgWebApp')[0])); } catch (e) {}
+const $ = id => document.getElementById(id);
+// Защита от вставки HTML из имён и текстов
+const h = v => String(v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const btn = (label, data, cls = '', off = false) =>
+  `<button class="${cls}" ${off ? 'disabled' : ''} data-send='${JSON.stringify(data)}'>${label}</button>`;
+const send = d => tg.sendData(JSON.stringify(d));
+
+const pages = {
+  cases: () => {
+    const card = (key, title) => {
+      const c = S.cases[key];
+      return `<div class="card case ${key}"><div><h3>${title}</h3><p>Приз до ${Math.max(...c.drop.map(x => x[2]))} 🪙</p>
+        <p>${c.drop.map(x => `${x[0]} ${x[1]}%`).join(', ')}</p></div>
+        ${btn(c.price + ' 🪙', { a: 'open', c: key }, '', S.coins < c.price)}</div>`;
+    };
+    return (S.last ? `<div class="reel"><div class="strip" id="strip"></div></div>` : '') +
+      card('bronze', 'Бронзовый кейс') + card('gold', 'Золотой кейс') + btn('Забрать ежедневный бонус', { a: 'daily' }, 'alt');
+  },
+  raffles: () => '<h2>Розыгрыши</h2>' + (S.raffles.slice().reverse().map(r => `<div class="card ticket">
+      <h3>${h(r.title)}</h3><p>Приз: ${h(r.prize)}. Участников: ${r.count}</p>
+      ${r.done ? `<p>Победители: ${r.winners.map(h).join(', ')}${r.given ? '. Приз выдан' : ''}</p>`
+        : btn(r.joined ? 'Вы участвуете' : 'Участвовать', { a: 'join', id: r.id }, '', r.joined)}
+    </div>`).join('') || '<p>Пока нет розыгрышей. Загляните позже.</p>'),
+  apply: () => {
+    const st = { new: 'на рассмотрении', ok: 'принята', no: 'отклонена' }[S.myApp];
+    return '<h2>Стать модератором</h2>' + (st ? `<p>Ваша заявка ${st}.</p>` : '') +
+      (S.myApp === 'new' || S.myApp === 'ok' ? '' : `<div class="card">
+      <input id="age" type="number" placeholder="Возраст">
+      <input id="exp" maxlength="80" placeholder="Опыт модерации">
+      <input id="why" maxlength="120" placeholder="Почему именно вы?">
+      <button id="apply">Отправить заявку</button></div>`);
+  },
+  admin: () => '<h2>Новые заявки</h2>' + (S.apps.map(a => `<div class="card">
+      <h3>${h(a.name)}, ${h(a.age)}</h3><p>ID ${a.uid}. Опыт: ${h(a.exp) || 'нет'}</p><p>${h(a.why)}</p>
+      ${btn('Принять', { a: 'review', id: a.id, ok: 1 })} ${btn('Отклонить', { a: 'review', id: a.id, ok: 0 }, 'alt')}
+    </div>`).join('') || '<p>Новых заявок нет.</p>') +
+    `<h2>Новый розыгрыш</h2><div class="card">
+      <input id="title" maxlength="40" placeholder="Название">
+      <input id="prize" maxlength="40" placeholder="Приз">
+      <input id="n" type="number" placeholder="Победителей (1–10)">
+      <button id="create">Создать розыгрыш</button></div><h2>Управление</h2>` +
+    S.raffles.map(r => `<div class="card ticket"><h3>${h(r.title)}</h3><p>Участников: ${r.count}</p>
+      ${!r.done ? btn('Выбрать победителей', { a: 'draw', id: r.id }, '', !r.count)
+        : btn(r.given ? 'Приз выдан' : 'Выдать приз', { a: 'give', id: r.id }, '', r.given)}</div>`).join('')
+};
+
+// Прокрутка ленты: результат уже определён ботом
+function spin() {
+  const strip = $('strip'); if (!strip) return;
+  const drop = S.cases[S.last.c].drop;
+  const items = Array.from({ length: 40 }, (_, i) => i === 34 ? S.last.name : drop[Math.floor(Math.random() * drop.length)][0]);
+  strip.innerHTML = items.map((x, i) => `<div ${i === 34 ? 'style="color:var(--gold)"' : ''}>${x}</div>`).join('');
+  const x = `translateX(${strip.parentNode.clientWidth / 2 - 3450}px)`;
+  let seen; try { seen = localStorage.getItem('spin'); localStorage.setItem('spin', S.last.n); } catch (e) {}
+  if (seen == S.last.n) strip.style.transition = 'none';
+  setTimeout(() => strip.style.transform = x, 100);
+}
+
+function show(p) {
+  $('main').innerHTML = pages[p]();
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
+  if (p === 'cases') spin();
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.p) return show(t.dataset.p);
+  if (t.dataset.send) return send(JSON.parse(t.dataset.send));
+  const val = id => $(id).value.trim();
+  if (t.id === 'apply') {
+    if (!val('age') || !val('why')) return tg.showAlert('Укажите возраст и причину');
+    send({ a: 'apply', age: val('age'), exp: val('exp'), why: val('why') });
+  }
+  if (t.id === 'create') {
+    if (!val('title') || !val('prize')) return tg.showAlert('Укажите название и приз');
+    send({ a: 'create', title: val('title'), prize: val('prize'), n: val('n') });
+  }
+});
+
+if (!S) $('main').textContent = 'Откройте приложение кнопкой под полем ввода в боте.';
+else {
+  $('hi').textContent = S.name;
+  $('coins').textContent = S.coins + ' 🪙';
+  const tabs = [['cases', 'Кейсы'], ['raffles', 'Розыгрыши'], ['apply', 'Модератор']];
+  if (S.admin) tabs.push(['admin', 'Админ']);
+  $('nav').innerHTML = tabs.map(t => `<button data-p="${t[0]}">${t[1]}</button>`).join('');
+  show('cases');
+}
+</script>
+</body>
+</html>
